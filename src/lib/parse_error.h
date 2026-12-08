@@ -25,13 +25,10 @@
 
 #include "common.h"
 
-
-class pdbqt_parse_error : public std::exception {
-    public:    
-        explicit pdbqt_parse_error(const std::string & message)
-            : m_message("\n\nPDBQT parsing error: " + message + "\n") {}
-        explicit pdbqt_parse_error(const std::string & message, const std::string & pdbqt_line)
-            : m_message("\n\nPDBQT parsing error: " + message + "\n > " + pdbqt_line + "\n") {}
+class mae_parse_error : public std::exception {
+    public:
+        explicit mae_parse_error(const std::string & message)
+            : m_message("\n\nMAE parsing error: " + message + "\n") {}
 
         virtual const char* what() const throw () {
             return m_message.c_str();

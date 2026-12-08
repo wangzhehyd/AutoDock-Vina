@@ -23,6 +23,7 @@
 #ifndef VINA_MODEL_H
 #define VINA_MODEL_H
 
+#include <memory>
 #include <boost/optional.hpp> // for context
 
 #include "file.h"
@@ -30,6 +31,13 @@
 #include "matrix.h"
 #include "igrid.h"
 #include "grid_dim.h"
+
+namespace schrodinger {
+namespace mae {
+class Block;
+class Writer;
+}
+}
 
 
 struct interacting_pair {
@@ -48,6 +56,7 @@ struct ligand : public flexible_body, atom_range {
 	unsigned degrees_of_freedom; // can be different from the apparent number of rotatable bonds, because of the disabled torsions
 	interacting_pairs pairs;
 	context cont;
+	std::shared_ptr<schrodinger::mae::Block> mae_block;
 	ligand(const flexible_body& f, unsigned degrees_of_freedom_) : flexible_body(f), atom_range(0, 0), degrees_of_freedom(degrees_of_freedom_) {}
 	void set_range();
 };
@@ -61,7 +70,7 @@ typedef strictly_triangular_matrix<distance_type> distance_type_matrix;
 
 struct cache; // forward declaration
 struct szv_grid; // forward declaration
-struct pdbqt_initializer; // forward declaration - only declared in parse_pdbqt.cpp
+struct model_initializer; // forward declaration
 struct precalculate_byatom; // forward declaration
 
 fl eval_interacting_pairs(const precalculate_byatom& p, fl v, const interacting_pairs& pairs, const vecv& coords, const bool with_max_cutoff=false);
@@ -77,6 +86,7 @@ public:
     atomv get_atoms() const { return atoms; } // for precalculate_byatom
     atom get_atom(sz i) const { return atoms[i]; }
     ligand get_ligand(sz i) const { return ligands[i]; }
+    void set_ligand_mae_block(sz i, std::shared_ptr<schrodinger::mae::Block> b) { ligands[i].mae_block = std::move(b); }
 	vec get_coords(sz i) const { return coords[i]; }
 	interacting_pairs get_other_pairs() const { return other_pairs; }
 	interacting_pairs get_inter_pairs() const { return inter_pairs; }
@@ -174,7 +184,7 @@ private:
 	friend struct ad4cache;
 	friend struct szv_grid;
 	friend struct appender_info;
-	friend struct pdbqt_initializer;
+	friend struct model_initializer;
 
 	void write_context(const context &c, std::ostringstream& out) const;
 	void write_context(const context& c, ofile& out) const;

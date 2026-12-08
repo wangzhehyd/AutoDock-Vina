@@ -81,7 +81,7 @@ void Vina::set_receptor(const std::string& rigid_name, const std::string& flex_n
 	}
 
 	// CONDITIONS 4, 5, 6, 7 (rigid_name and flex_name are empty strings per default)
-	m_receptor = parse_receptor_pdbqt(rigid_name, flex_name, m_scoring_function->get_atom_typing());
+	m_receptor = parse_receptor_mae(rigid_name, flex_name, m_scoring_function->get_atom_typing());
 
 	m_model = m_receptor;
 	m_receptor_initialized = true;
@@ -110,7 +110,7 @@ void Vina::set_ligand_from_string(const std::string& ligand_string) {
 	}
 
 	// ... and add ligand to the model
-	m_model.append(parse_ligand_pdbqt_from_string(ligand_string, atom_typing));
+	m_model.append(parse_ligand_mae_from_string(ligand_string, atom_typing));
 
 	// Because we precalculate ligand atoms interactions
 	precalculate_byatom precalculated_byatom(*m_scoring_function, m_model);
@@ -154,8 +154,9 @@ void Vina::set_ligand_from_string(const std::vector<std::string>& ligand_string)
 		m_model = m_receptor;
 	}
 
-	VINA_RANGE(i, 0, ligand_string.size())
-		m_model.append(parse_ligand_pdbqt_from_string(ligand_string[i], atom_typing));
+	VINA_RANGE(i, 0, ligand_string.size()) {
+		m_model.append(parse_ligand_mae_from_string(ligand_string[i], atom_typing));
+	}
 
 	// Because we precalculate ligand atoms interactions
 	precalculate_byatom precalculated_byatom(*m_scoring_function, m_model);
@@ -181,16 +182,48 @@ void Vina::set_ligand_from_string(const std::vector<std::string>& ligand_string)
 }
 
 void Vina::set_ligand_from_file(const std::string& ligand_name) {
-	set_ligand_from_string(get_file_contents(ligand_name));
+	std::vector<std::string> names(1, ligand_name);
+	set_ligand_from_file(names);
 }
 
 void Vina::set_ligand_from_file(const std::vector<std::string>& ligand_name) {
-	std::vector<std::string> ligand_string;
+	if (ligand_name.empty()) {
+		std::cerr << "ERROR: Cannot read ligand list. Ligands list is empty.\n";
+		exit(EXIT_FAILURE);
+	}
 
-	VINA_RANGE(i, 0, ligand_name.size())
-		ligand_string.push_back(get_file_contents(ligand_name[i]));
+	atom_type::t atom_typing = m_scoring_function->get_atom_typing();
 
-	set_ligand_from_string(ligand_string);
+	if (!m_receptor_initialized) {
+		model m(atom_typing);
+		m_model = m;
+		m_receptor = m;
+	} else {
+		m_model = m_receptor;
+	}
+
+	VINA_RANGE(i, 0, ligand_name.size()) {
+		m_model.append(parse_ligand_mae_from_file(ligand_name[i], atom_typing));
+	}
+
+	precalculate_byatom precalculated_byatom(*m_scoring_function, m_model);
+
+	if (m_map_initialized) {
+		szv atom_types = m_model.get_movable_atom_types(atom_typing);
+
+		if (m_sf_choice == SF_VINA || m_sf_choice == SF_VINARDO) {
+			if (!m_grid.are_atom_types_grid_initialized(atom_types))
+				exit(EXIT_FAILURE);
+		} else {
+			if (!m_ad4grid.are_atom_types_grid_initialized(atom_types))
+				exit(EXIT_FAILURE);
+		}
+	}
+
+	output_container poses;
+	m_poses = poses;
+	m_precalculated_byatom = precalculated_byatom;
+	m_ligand_initialized = true;
 }
 
 /*
@@ -557,8 +590,6 @@ std::string Vina::vina_remarks(output_type &pose, fl lb, fl ub) {
 std::string Vina::get_poses(int how_many, double energy_range) {
 	int n = 0;
 	double best_energy = 0;
-	std::ostringstream out;
-	std::string remarks;
 
 	if (how_many < 0) {
 		throw vina_runtime_error("number of poses written must be greater than zero.");
@@ -572,60 +603,58 @@ std::string Vina::get_poses(int how_many, double energy_range) {
 		// Get energy from the best conf
 		best_energy = m_poses[0].e;
 
+		MaePoseWriter mae_writer;
 		VINA_FOR_IN(i, m_poses) {
-			/* Stop if:
-				- We wrote the number of conf asked
-				- If there is no conf to write
-				- The energy of the current conf is superior than best_energy + energy_range
-			*/
 			if (n >= how_many || !not_max(m_poses[i].e) || m_poses[i].e > best_energy + energy_range)
-				break; // check energy_range sanity FIXME
-
-			// Push the current pose to model
+				break;
 			m_model.set(m_poses[i].c);
-
-			// Write conf
-			remarks = vina_remarks(m_poses[i], m_poses[i].lb, m_poses[i].ub);
-			out << m_model.write_model(n + 1, remarks);
-
+			VINA_FOR(l, m_model.num_ligands()) {
+				mae_writer.write_ligand(m_model, l, m_poses[i].e, m_poses[i].lb, m_poses[i].ub,
+										m_poses[i].inter, m_poses[i].intra, m_poses[i].unbound);
+			}
 			n++;
 		}
-
-		// Push back the best conf in model
 		m_model.set(m_poses[0].c);
-
+		return mae_writer.str();
 	} else {
 		std::cerr << "WARNING: Could not find any poses. No poses were written.\n";
 	}
 
-	return out.str();
+	return std::string();
 }
 
 void Vina::write_poses(const std::string& output_name, int how_many, double energy_range) {
-	std::string out;
-
 	if (!m_poses.empty()) {
-		// Open output file
-		ofile f(make_path(output_name));
-		out = get_poses(how_many, energy_range);
-		f << out;
+		if (how_many < 0) {
+			throw vina_runtime_error("number of poses written must be greater than zero.");
+		}
+		if (energy_range < 0) {
+			throw vina_runtime_error("energy range must be greater than zero.");
+		}
+		int n = 0;
+		double best_energy = m_poses[0].e;
+		MaePoseWriter mae_writer(output_name);
+		VINA_FOR_IN(i, m_poses) {
+			if (n >= how_many || !not_max(m_poses[i].e) || m_poses[i].e > best_energy + energy_range)
+				break;
+			m_model.set(m_poses[i].c);
+			VINA_FOR(l, m_model.num_ligands()) {
+				mae_writer.write_ligand(m_model, l, m_poses[i].e, m_poses[i].lb, m_poses[i].ub,
+										m_poses[i].inter, m_poses[i].intra, m_poses[i].unbound);
+			}
+			n++;
+		}
+		m_model.set(m_poses[0].c);
 	} else {
 		std::cerr << "WARNING: Could not find any poses. No poses were written.\n";
 	}
 }
 
 void Vina::write_pose(const std::string& output_name, const std::string& remark) {
-	std::ostringstream format_remark;
-	format_remark.setf(std::ios::fixed, std::ios::floatfield);
-	format_remark.setf(std::ios::showpoint);
-
-	// Add REMARK keyword to be PDB valid
-	if(!remark.empty()){
-		format_remark << "REMARK " << remark << " \n";
+	MaePoseWriter mae_writer(output_name);
+	VINA_FOR(l, m_model.num_ligands()) {
+		mae_writer.write_ligand(m_model, l, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 	}
-
-	ofile f(make_path(output_name));
-	m_model.write_structure(f, format_remark.str());
 }
 
 void Vina::randomize(const int max_steps) {

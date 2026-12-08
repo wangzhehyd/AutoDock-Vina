@@ -32,6 +32,10 @@
 
 #include "file.h"
 #include "parse_error.h"
+#include "Reader.hpp"
+#include "Writer.hpp"
+#include "MaeConstants.hpp"
+#include "MaeBlock.hpp"
 
 path make_path(const std::string& str) {
     boost::filesystem::path p(str);
@@ -40,8 +44,12 @@ path make_path(const std::string& str) {
 
 std::string default_prefix(const std::string& input_name, const std::string& add) {
 	std::string tmp = input_name;
-	if(tmp.size() >= 6 && tmp.substr(tmp.size()-6, 6) == ".pdbqt")
-		tmp.resize(tmp.size() - 6); // FIXME?
+	if(tmp.size() >= 7 && tmp.substr(tmp.size()-7, 7) == ".mae.gz")
+		tmp.resize(tmp.size() - 7);
+	else if(tmp.size() >= 6 && tmp.substr(tmp.size()-6, 6) == ".maegz")
+		tmp.resize(tmp.size() - 6);
+	else if(tmp.size() >= 4 && tmp.substr(tmp.size()-4, 4) == ".mae")
+		tmp.resize(tmp.size() - 4);
 	return tmp + add;
 }
 
@@ -49,82 +57,31 @@ struct usage_error : public std::runtime_error {
 	usage_error(const std::string& message) : std::runtime_error(message) {}
 };
 
-typedef std::list<std::string> strl;
+typedef std::vector<std::shared_ptr<schrodinger::mae::Block>> mae_blocks;
 
-struct model {
-	strl ligand;
-	strl flex;
-};
-
-typedef std::list<model> models;
-
-models parse_multimodel_pdbqt(const std::string& input) {
-	const path p = make_path(input);
-	ifile in(p);
-	models tmp;
-	unsigned count = 0;
-	std::string str;
-	bool parsing_model = false;
-	bool parsing_ligand = true;
-
-	while(std::getline(in, str)) {
-		++count;
-		if(starts_with(str, "MODEL")) {
-			if(parsing_model == true || parsing_ligand == false) 
-				throw pdbqt_parse_error("Misplaced MODEL tag at line " + std::to_string(count) + ".");
-			tmp.push_back(model());
-			parsing_model = true;
+mae_blocks parse_multimodel_mae(const std::string& input) {
+	mae_blocks tmp;
+	try {
+		schrodinger::mae::Reader reader(input);
+		std::shared_ptr<schrodinger::mae::Block> b;
+		while((b = reader.next(schrodinger::mae::CT_BLOCK)) != nullptr) {
+			tmp.push_back(b);
 		}
-		else if(starts_with(str, "ENDMDL")) {
-			if(parsing_model == false || parsing_ligand == false)
-				throw pdbqt_parse_error("Misplaced ENDMDL tag at line " + std::to_string(count) + ".");
-			parsing_model = false;
-		}
-		else if(starts_with(str, "BEGIN_RES")) {
-			if(parsing_model == false || parsing_ligand == false)
-				throw pdbqt_parse_error("Misplaced BEGIN_RES tag at line " + std::to_string(count) + ".");
-			parsing_ligand = false;
-			tmp.back().flex.push_back(str);
-		}
-		else if(starts_with(str, "END_RES")) {
-			if(parsing_model == false || parsing_ligand == true)
-				throw pdbqt_parse_error("Misplaced END_RES tag at line " + std::to_string(count) + ".");
-			parsing_ligand = true;
-			tmp.back().flex.push_back(str);
-		}
-		else {
-			if(parsing_model == false)
-				throw pdbqt_parse_error("Input occurs outside MODEL at line " + std::to_string(count) + ".");
-			if(parsing_ligand) {
-				tmp.back().ligand.push_back(str);
-			}
-			else {
-				tmp.back().flex.push_back(str);
-			}
-		}
+	} catch(const std::exception& e) {
+		throw mae_parse_error(std::string("Failed to read MAE file \"") + input + "\": " + e.what());
 	}
-	if(parsing_model == true)
-		throw pdbqt_parse_error("Missing ENDMDL tag at line " + std::to_string(count + 1) + ".");
 	return tmp;
 }
 
-void write_pdbqt(const strl& lines, const std::string& name) {
-	if(lines.size() > 0) {
-		ofile out(make_path(name));
-		for(strl::const_iterator it = lines.begin(); it != lines.end(); ++it)
-			out << *it << '\n';
-	}
-}
-
-void write_multimodel_pdbqt(const models& m, const std::string& ligand_prefix, const std::string& flex_prefix) {
-	sz how_many = m.size();
+void write_multimodel_mae(const mae_blocks& blocks, const std::string& ligand_prefix) {
+	sz how_many = blocks.size();
 	std::streamsize w = static_cast<std::streamsize>(to_string(how_many).size());
 	sz counter = 0;
-	for(models::const_iterator it = m.begin(); it != m.end(); ++it) {
+	for(const auto& b : blocks) {
 		++counter;
-		const std::string add = to_string(counter, w, '0') + ".pdbqt";
-		write_pdbqt(it->ligand, ligand_prefix + add);
-		write_pdbqt(it->flex,   flex_prefix   + add);
+		const std::string add = to_string(counter, w, '0') + ".mae";
+		schrodinger::mae::Writer writer(ligand_prefix + add);
+		writer.write(b);
 	}
 }
 
@@ -132,7 +89,7 @@ int main(int argc, char* argv[]) {
 	using namespace boost::program_options;
 	const bool advanced = false;
 	const std::string git_version = VERSION;
-	const std::string version_string = "AutoDock Vina PDBQT Split " + git_version;
+	const std::string version_string = "AutoDock Vina MAE Split " + git_version;
 
 	const std::string error_message = "\n\n\
 Please contact the author, Dr. Oleg Trott <ot14@columbia.edu>, so\n\
@@ -152,7 +109,7 @@ Thank you!\n";
 		bool help = false, version = false;
 		options_description inputs("Input");
 		inputs.add_options()
-			("input", value<std::string>(&input_name), "input to split (PDBQT)")
+			("input", value<std::string>(&input_name), "input to split (MAE)")
 		;
 		options_description outputs("Output (optional) - defaults are chosen based on the input file name");
 		outputs.add_options()
@@ -203,8 +160,8 @@ Thank you!\n";
 			flex_prefix = default_prefix(input_name, "_flex_");
 			std::cout << "Prefix for flexible side chains will be " << flex_prefix << '\n';
 		}
-		const models tmp = parse_multimodel_pdbqt(input_name);
-		write_multimodel_pdbqt(tmp, ligand_prefix, flex_prefix);
+		const mae_blocks tmp = parse_multimodel_mae(input_name);
+		write_multimodel_mae(tmp, ligand_prefix);
 	}
 	catch(file_error& e) {
 		std::cerr << "\n\nError: could not open \"" << e.name.string() << "\" for " << (e.in ? "reading" : "writing") << ".\n";
@@ -218,7 +175,7 @@ Thank you!\n";
 		std::cerr << "\n\nUsage error: " << e.what() << ".\n";
 		return 1;
 	}
-	catch(pdbqt_parse_error& e) {
+	catch(mae_parse_error& e) {
 		std::cerr << e.what();
         return 1;
 	}

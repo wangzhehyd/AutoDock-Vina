@@ -81,10 +81,9 @@ your problem report:\n\
 * the type of computer system you are running it on,\n\
 * all command line options,\n\
 * configuration file (if used),\n\
-* ligand file as PDBQT,\n\
-* receptor file as PDBQT,\n\
-* flexible side chains file as PDBQT (if used),\n\
-* output file as PDBQT (if any),\n\
+* ligand file as MAE,\n\
+* receptor file as MAE,\n\
+* output file as MAE (if any),\n\
 * input (if possible),\n\
 * random seed the program used (this is printed when the program starts).\n\
 \n\
@@ -177,10 +176,10 @@ Thank you!\n";
 
 		options_description inputs("Input");
 		inputs.add_options()
-			("receptor", value<std::string>(&rigid_name), "rigid part of the receptor (PDBQT)")
-			("flex", value<std::string>(&flex_name), "flexible side chains, if any (PDBQT)")
-			("ligand", value< std::vector<std::string> >(&ligand_names)->multitoken(), "ligand (PDBQT)")
-			("batch", value< std::vector<std::string> >(&batch_ligand_names)->multitoken(), "batch directory or ligands (PDBQT)")
+			("receptor", value<std::string>(&rigid_name), "rigid part of the receptor (MAE)")
+			("flex", value<std::string>(&flex_name), "flexible side chains, if any (MAE)")
+			("ligand", value< std::vector<std::string> >(&ligand_names)->multitoken(), "ligand (MAE)")
+			("batch", value< std::vector<std::string> >(&batch_ligand_names)->multitoken(), "batch directory or ligands (MAE)")
 			("scoring", value<std::string>(&sf_name)->default_value(sf_name), "scoring function (ad4, vina or vinardo)")
 		;
 		//options_description search_area("Search area (required, except with --score_only)");
@@ -198,7 +197,7 @@ Thank you!\n";
 		//options_description outputs("Output prefixes (optional - by default, input names are stripped of .pdbqt\nare used as prefixes. _001.pdbqt, _002.pdbqt, etc. are appended to the prefixes to produce the output names");
 		options_description outputs("Output (optional)");
 		outputs.add_options()
-			("out", value<std::string>(&out_name), "output models (PDBQT), the default is chosen based on the ligand file name")
+			("out", value<std::string>(&out_name), "output models (MAE), the default is chosen based on the ligand file name")
 			("dir", value<std::string>(&out_dir), "output directory for batch mode")
 			("write_maps", value<std::string>(&out_maps), "output filename (directory + prefix name) for maps. Option --force_even_voxels may be needed to comply with .map format")
 		;
@@ -469,13 +468,14 @@ Thank you!\n";
 				}
 			}
 
-			// Iter all .pdbqt files in the batch input directory
+			// Iter all .mae / .maegz / .mae.gz files in the batch input directory
 			if (batch_ligand_names.size() == 1 && is_directory(batch_ligand_names[0])) {
 				std::string in_dir = batch_ligand_names[0];
 				batch_ligand_names.clear();
 				for (const auto& entry : boost::filesystem::directory_iterator(in_dir)) {
-					if (entry.path().extension() == ".pdbqt") {
-						batch_ligand_names.push_back(entry.path().string());
+					std::string pstr = entry.path().string();
+					if (is_mae_filename(pstr)) {
+						batch_ligand_names.push_back(pstr);
 					}
 				}
 			}
@@ -509,7 +509,7 @@ Thank you!\n";
 				try {
 					v.set_ligand_from_file(batch_ligand_names[i]);
 				}
-				catch(pdbqt_parse_error& e) {
+				catch(mae_parse_error& e) {
 					std::cerr << e.what();
 					std::cout << "Failed parsing " << batch_ligand_names[i] << ". Skipping it.\n";
 					failed_ligand_parsing++;
@@ -535,7 +535,7 @@ Thank you!\n";
 			}
 			if (repeated_names.size()) {
 				std::cout << "Found " << repeated_names.size() << " repeated filenames in the input batch.\n";
-				std::cout << "The corresponding output filenames are suffixed with _instance<n>_out.pdbqt\n";
+				std::cout << "The corresponding output filenames are suffixed with _instance<n>_out.mae\n";
 			}
 			if (failed_ligand_parsing) {
 				std::cout << "Failed to parse " << failed_ligand_parsing << " ligands.\n";
@@ -543,7 +543,7 @@ Thank you!\n";
 		}
 	}
 
-	catch(pdbqt_parse_error& e) {
+	catch(mae_parse_error& e) {
 		std::cerr << e.what();
 		return 1;
 	}

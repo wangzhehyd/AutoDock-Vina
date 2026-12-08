@@ -55,17 +55,35 @@ void done(int verbosity, int level) {
 
 std::string default_output(const std::string& input_name) {
     std::string tmp = input_name;
-    if (tmp.size() >= 6 && tmp.substr(tmp.size()-6, 6) == ".pdbqt")
-        tmp.resize(tmp.size() - 6); // FIXME?
-    return tmp + "_out.pdbqt";
+    std::string ext = ".mae";
+    if (tmp.size() >= 7 && tmp.substr(tmp.size()-7, 7) == ".mae.gz") {
+        tmp.resize(tmp.size() - 7);
+        ext = ".mae.gz";
+    } else if (tmp.size() >= 6 && tmp.substr(tmp.size()-6, 6) == ".maegz") {
+        tmp.resize(tmp.size() - 6);
+        ext = ".maegz";
+    } else if (tmp.size() >= 4 && tmp.substr(tmp.size()-4, 4) == ".mae") {
+        tmp.resize(tmp.size() - 4);
+        ext = ".mae";
+    }
+    return tmp + "_out" + ext;
 }
 
 
 std::string default_output(const std::string& input_name, int idx) {
     std::string tmp = input_name;
-    if (tmp.size() >= 6 && tmp.substr(tmp.size()-6, 6) == ".pdbqt")
-        tmp.resize(tmp.size() - 6); // FIXME?
-    return tmp + "_instance" + std::to_string(idx) + "_out.pdbqt";
+    std::string ext = ".mae";
+    if (tmp.size() >= 7 && tmp.substr(tmp.size()-7, 7) == ".mae.gz") {
+        tmp.resize(tmp.size() - 7);
+        ext = ".mae.gz";
+    } else if (tmp.size() >= 6 && tmp.substr(tmp.size()-6, 6) == ".maegz") {
+        tmp.resize(tmp.size() - 6);
+        ext = ".maegz";
+    } else if (tmp.size() >= 4 && tmp.substr(tmp.size()-4, 4) == ".mae") {
+        tmp.resize(tmp.size() - 4);
+        ext = ".mae";
+    }
+    return tmp + "_instance" + std::to_string(idx) + "_out" + ext;
 }
 
 

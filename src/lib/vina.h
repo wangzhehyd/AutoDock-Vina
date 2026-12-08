@@ -37,7 +37,7 @@
 #include <boost/thread/thread.hpp> // hardware_concurrency // FIXME rm ?
 #include <boost/algorithm/string.hpp>
 //#include <openbabel/mol.h>
-#include "parse_pdbqt.h"
+#include "parse_mae.h"
 #include "parallel_mc.h"
 #include "file.h"
 #include "conf.h"
